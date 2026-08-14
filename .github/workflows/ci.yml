@@ -101,6 +101,18 @@ jobs:
           cache-dependency-path: python/*/pyproject.toml
       - name: Install required test tooling
         run: python -m pip install --disable-pip-version-check pytest
+      # The THIRD job to need this, and for the third distinct reason. warrantor_ml's
+      # bounds-interop test shells out to the Rust `emit_bounds_vectors` binary to
+      # produce its fixture, and warrantor-api's build.rs runs tonic-build, which
+      # needs protoc. Without it the fixture cannot be produced and the test fails --
+      # correctly and loudly, because a cross-language check that SKIPS when its
+      # fixture is absent reports success having never run.
+      #
+      # ci.yml's rust and conformance jobs already carry this; coverage.yml learned it
+      # separately. Each workflow job is its own environment and a fix in one does not
+      # propagate, which is exactly how the first two went unnoticed.
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       # Install each project from its own pyproject.toml rather than maintaining a
       # package list here. The previous hardcoded list omitted jsonschema and
       # pyyaml, which both projects declare correctly -- the list was the defect.
@@ -245,11 +257,37 @@ jobs:
         with:
           node-version: "22.x"
       # No `npm ci`, and no Electron. The shell's security decisions -- which origin the window may
-      # navigate to, which permissions are granted, which line carries the token -- live in
-      # `src/policy.js`, which imports nothing. So this gate needs no dependency install, no
-      # ~150 MB Chromium download and no display, and it still covers the code where a mistake
-      # would matter. Everything Electron-specific is wiring around those functions.
-      - name: Run policy tests
+      # navigate to, which permissions are granted, which line carries the token, and which binary
+      # becomes the agent -- live in `src/policy.js`, which imports nothing. So this gate needs no
+      # dependency install, no ~150 MB Chromium download and no display, and it still covers the
+      # code where a mistake would matter. Everything Electron-specific is wiring around those
+      # functions, and the packaging tests read the builder config and the lockfile as data.
+      #
+      # `npm audit` reads package-lock.json and queries the registry: no node_modules, no Chromium,
+      # so the job keeps that property. It is here because RFC W1 calls a clean audit a release
+      # gate, and a checklist item nobody runs is not a gate -- this directory ships a browser
+      # engine, and Electron 33 carried 21 high-severity advisories. It also errors when the
+      # lockfile has drifted from package.json, which is the only cheap check that the lockfile is
+      # coherent before the release workflow tries to `npm ci` it at tag time.
+      #
+      # `continue-on-error`, and only here. This step is a live query against the npm advisory
+      # service covering electron-builder's whole build-tool tree, so it can turn red with no change
+      # to this repository at all -- a newly published moderate advisory, or a registry outage. As a
+      # blocking member of the `required` gate that would stop every unrelated Rust and Python pull
+      # request, and none of the remedies (a newer electron-builder, a scoped `overrides` entry,
+      # holding the release) is something an unrelated contributor can apply. The gate that matters
+      # keeps its teeth: the copy in `.github/workflows/desktop-release.yml` is hard-failing, so a
+      # release still cannot ship on a vulnerable pin.
+      #
+      # This is not a silenced guard. The step still runs on every pull request and still reports
+      # red in the checks list when an advisory lands, which is the signal it exists to raise; what
+      # is removed is only its power to block merges elsewhere in the repository. The deterministic
+      # half of the property -- that the lockfile still resolves Electron inside the audited range
+      # -- is asserted offline by `desktop/test/packaging.test.js` in the hard-failing step below.
+      - name: Audit the pinned Electron and its build tooling
+        continue-on-error: true
+        run: npm audit --audit-level=moderate
+      - name: Run policy and packaging tests
         run: node --test
 
   console:
