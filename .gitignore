@@ -103,6 +103,9 @@ htmlcov/
 # test reading a file the commit did not contain: the file existed in the implementer's
 # working copy and nowhere else, so their run was green and every other checkout was red.
 !/evidence/revocation-latency.json
+# Task 5.4's common-mode independence record. tools/ci/network_independence.py exits 1 when this
+# file is absent, so an untracked copy is the Task 9.1 failure exactly: green here, red everywhere.
+!/evidence/network-independence.json
 
 # Agent hook state -- per-session scratch containing local absolute paths.
 # Never useful to a contributor and noise in a public repo.
