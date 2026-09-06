@@ -3110,6 +3110,7 @@ dependencies = [
  "warrantor-containment-conformance",
  "warrantor-credential-vault",
  "warrantor-egress",
+ "warrantor-eval-guard",
  "warrantor-evidence",
  "warrantor-notary",
  "warrantor-spend",
